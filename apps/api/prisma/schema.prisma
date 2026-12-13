@@ -1,0 +1,180 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum PackageStatus {
+  PENDING_ASSOCIATION
+  RECEIVED
+  DELIVERED
+  RETURNED
+  VOIDED
+}
+
+enum PinStatus {
+  RESERVED
+  ACTIVE
+  CONSUMED
+  REVOKED
+}
+
+enum Channel {
+  EMAIL
+  WHATSAPP
+}
+enum AccountRole {
+  OWNER
+  RECEPTION
+  SUPERVISOR
+  ADMIN
+}
+
+model Account {
+  id           String      @id
+  name         String
+  role         AccountRole
+  passwordHash String
+  enabled      Boolean     @default(true)
+  recipientId  String?     @unique
+  recipient    Recipient?  @relation(fields: [recipientId], references: [id], onDelete: Restrict)
+  sessions     Session[]
+}
+
+model Session {
+  tokenHash String   @id
+  accountId String
+  account   Account  @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+
+  @@index([expiresAt])
+}
+
+enum NoticeStatus {
+  QUEUED
+  SENDING
+  SENT
+  FAILED
+  CANCELLED
+  MISSING
+}
+
+model Recipient {
+  id           String    @id
+  name         String
+  organization String
+  contacts     Contact[]
+  packages     Package[]
+  account      Account?
+}
+
+model Contact {
+  recipientId String
+  recipient   Recipient @relation(fields: [recipientId], references: [id])
+  channel     Channel
+  address     String
+
+  @@id([recipientId, channel])
+}
+
+model Package {
+  id            String               @id @default(uuid())
+  name          String
+  sticker       String
+  status        PackageStatus        @default(PENDING_ASSOCIATION)
+  version       Int                  @default(1)
+  assignment    Int                  @default(0)
+  cycle         Int                  @default(1)
+  recipientId   String?
+  recipient     Recipient?           @relation(fields: [recipientId], references: [id])
+  issue         String?
+  held          Boolean              @default(false)
+  folio         String?              @unique
+  createdAt     DateTime             @default(now())
+  updatedAt     DateTime             @updatedAt
+  deliveredAt   DateTime?
+  deliveredBy   String?
+  pins          PickupPin[]
+  events        PackageEvent[]
+  incidents     PackageIncident[]
+  notices       NotificationOutbox[]
+
+  @@index([sticker])
+  @@index([recipientId, createdAt])
+}
+
+model PickupPin {
+  id          String    @id @default(uuid())
+  packageId   String
+  parcel      Package   @relation(fields: [packageId], references: [id])
+  fingerprint String
+  encrypted   String?
+  keyVersion  Int       @default(1)
+  status      PinStatus
+  cycle       Int
+  createdAt   DateTime  @default(now())
+  endedAt     DateTime?
+
+  @@unique([packageId, fingerprint])
+}
+
+model PackageEvent {
+  id        String               @id @default(uuid())
+  packageId String
+  parcel    Package              @relation(fields: [packageId], references: [id])
+  actor     String
+  action    String
+  reason    String?
+  createdAt DateTime             @default(now())
+  notices   NotificationOutbox[]
+
+  @@index([packageId, createdAt])
+}
+
+model PackageIncident {
+  id         String    @id @default(uuid())
+  packageId  String
+  parcel     Package   @relation(fields: [packageId], references: [id])
+  reason     String
+  createdAt  DateTime  @default(now())
+  resolvedAt DateTime?
+}
+
+model NotificationOutbox {
+  id            String       @id @default(uuid())
+  eventId       String
+  event         PackageEvent @relation(fields: [eventId], references: [id])
+  packageId     String
+  parcel        Package      @relation(fields: [packageId], references: [id])
+  recipientName String
+  assignment    Int
+  channel       Channel
+  status        NoticeStatus @default(QUEUED)
+  attempts      Int          @default(0)
+  nextAttempt   DateTime     @default(now())
+  result        String?
+  lastError     String?
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+
+  @@unique([eventId, channel])
+  @@index([status, nextAttempt])
+}
+
+model DemoChannel {
+  channel      Channel @id
+  paused       Boolean @default(false)
+  failNext     Boolean @default(false)
+}
+
+model Replay {
+  actor    String
+  key      String
+  digest   String
+  response Json?
+
+  @@id([actor, key])
+}
